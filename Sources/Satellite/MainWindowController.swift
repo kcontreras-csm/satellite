@@ -222,6 +222,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSToolb
             rail.menuForApp = { [weak self] in self?.contentVC.appMenu(for: $0) }
             rail.onOpenSettings = openSettings
             rail.onOpenGroups = { [weak self] in self?.showGroupsList() }
+            rail.onToggleShell = { [weak self] in self?.toggleShell() }
         }
         topBarAccessory.view = topBarVC.view
         topBarAccessory.layoutAttribute = .bottom
@@ -543,6 +544,23 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSToolb
                 return self.assistantsVC.selectedPane.map { .page($0) }
             }
         }
+    }
+
+    // MARK: Satellite shell
+
+    var isShellShown: Bool { contentVC.isShellShown }
+
+    /// Shows the shell under the page, or hides it; from the palette, the View menu or Ctrl+`.
+    func toggleShell() {
+        window?.makeKeyAndOrderFront(nil)
+        contentVC.setShellShown(!contentVC.isShellShown)
+        rails.forEach { $0.setShellShown(contentVC.isShellShown) }
+    }
+
+    func showShell() {
+        window?.makeKeyAndOrderFront(nil)
+        contentVC.setShellShown(true)
+        rails.forEach { $0.setShellShown(true) }
     }
 
     // MARK: Tabs

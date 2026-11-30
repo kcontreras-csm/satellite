@@ -35,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsWindowController.shared.onReloadPages = { [weak controller] in controller?.reloadAllPages() }
         SettingsWindowController.shared.currentPageURL = { [weak controller] in controller?.currentPageURL }
         MCPBridge.shared.mainController = controller
+        SatelliteShell.shared.mainController = controller
+        SatelliteShell.shared.onClose = { [weak controller] in if controller?.isShellShown == true { controller?.toggleShell() } }
         MCPBridge.shared.applyMode()   // starts the MCP server unless an administrator has set mcp=off
         ManagementClient.shared.start()   // enrolls automatically if this build carries an admin profile
 
@@ -45,6 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             closeTitle: { [weak self] in self?.closeTitle ?? "Close" })))
         shortcuts.frontWebView = { [weak controller] in
             guard let controller, controller.hasKeyWindow, let pane = controller.activePane, pane.didCreateView else { return nil }
+            return pane.webView
+        }
+        // Commands run from an agent or the palette, so Satellite's window needn't be in front: the page it shows is.
+        ExtensionCommands.shared.frontWebView = { [weak controller] in
+            guard let pane = controller?.currentWebsitePane, pane.didCreateView else { return nil }
             return pane.webView
         }
         syncSidebarShortcuts()

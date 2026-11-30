@@ -124,6 +124,9 @@ final class ExtensionManager: ObservableObject {
         case everywhere
         /// Only this page (the one in front). Nothing is sent to pages when it is nil.
         case frontmost(WebView?)
+        /// Only this web view (a page or the background page), and not the background page as well. For calls
+        /// that must run exactly once, such as exposed commands.
+        case only(WebView)
     }
 
     /// Calls `window.__satelliteEmit(type, ...arguments)` inside the extension's world in the pages it is
@@ -136,10 +139,16 @@ final class ExtensionManager: ObservableObject {
         switch target {
         case .everywhere: views = WebPane.liveWebViews.allObjects
         case .frontmost(let page): views = page.map { [$0] } ?? []
+        case .only(let view):
+            if view.isReady { view.evaluateJavaScript(script, in: nil, in: world) }
+            return
         }
         if let background = backgrounds[id] { views.append(background.webView) }
         for view in views where view.isReady { view.evaluateJavaScript(script, in: nil, in: world) }
     }
+
+    /// The web view of `id`'s background script, if it has one running.
+    func backgroundWebView(_ id: String) -> WebView? { backgrounds[id]?.webView }
 
     /// Satellite's own folder (where the store installs to).
     var directory: URL { AppPaths.extensions }
@@ -342,6 +351,7 @@ final class ExtensionManager: ObservableObject {
                     backgrounds[info.id]?.stop()
                     // The new code registers its shortcuts again, so ones it no longer has don't linger.
                     ShortcutRegistry.shared.removeAll(owner: info.id)
+                    MainActor.assumeIsolated { ExtensionCommands.shared.removeAll(owner: info.id) }
                     backgrounds[info.id] = BackgroundHost(
                         extensionID: info.id, source: source, fingerprint: fingerprint, world: world,
                         bridge: ExtensionBridge(extensionID: info.id, permissions: granted))
@@ -356,6 +366,7 @@ final class ExtensionManager: ObservableObject {
         let active = Set(extensions.filter(\.isActive).map(\.id))
         UIRegistry.shared.prune(keeping: active)
         ShortcutRegistry.shared.prune(keeping: active)
+        MainActor.assumeIsolated { ExtensionCommands.shared.prune(keeping: active) }
         MainActor.assumeIsolated { RelayManager.shared.prune(keeping: active) }
     }
 
@@ -444,9 +455,25 @@ final class ExtensionManager: ObservableObject {
           window.addEventListener('error', (event) => {
             if (String(event.filename).indexOf('\(id).js') >= 0) __send('error', (event.error && event.error.stack) || event.message);
           });
-          const __listeners = { settings: [], shortcut: [], relay: [], roomMessage: [], roomJoin: [], roomLeave: [], relayNotification: [] };
+          const __listeners = { settings: [], shortcut: [], relay: [], roomMessage: [], roomJoin: [], roomLeave: [], relayNotification: [], command: [] };
           const __shortcutHandlers = Object.create(null);
           __listeners.shortcut.push(id => { const handler = __shortcutHandlers[id]; if (handler) handler(); });
+          // Exposed commands: Satellite calls the handler where the command should run (once), and the value it
+          // returns (or the error it throws) goes back to whoever ran it.
+          const __commandHandlers = Object.create(null);
+          __listeners.command.push((name, args, call) => {
+            const answer = (result, error) => window.webkit.messageHandlers.satellite.postMessage({ method: 'commands.complete',
+              params: { callId: String(call.callId), result: result === undefined ? null : result, error: error == null ? null : String(error) } }).catch(() => {});
+            const handler = __commandHandlers[name];
+            if (!handler) return answer(null, 'This command isn\u{2019}t handled in this page.');
+            Promise.resolve().then(() => handler(Object.assign({}, args), Object.freeze({ caller: call.caller })))
+              .then(result => {
+                let clean;
+                try { clean = result === undefined ? null : JSON.parse(JSON.stringify(result)); }
+                catch (error) { return answer(null, 'The command\u{2019}s result isn\u{2019}t JSON: ' + error.message); }
+                answer(clean, null);
+              }, error => answer(null, (error && error.message) || String(error)));
+          });
           window.__satelliteEmit = (type, args) => {
             for (const callback of (__listeners[type] || [])) {
               try { callback(...args); } catch (error) { console.error('[satellite:' + \(json(id)) + ']', error); }
@@ -527,6 +554,17 @@ final class ExtensionManager: ObservableObject {
                 unregister: id => { delete __shortcutHandlers[String(id)]; return post('shortcuts.unregister', { id: String(id) }); },
                 list: () => post('shortcuts.list'),
                 onTrigger: callback => { if (typeof callback === 'function') __listeners.shortcut.push(callback); },
+              }),
+              commands: Object.freeze({
+                expose: async (definition, handler) => {
+                  if (typeof handler !== 'function') throw new TypeError('satellite.commands.expose needs a handler function');
+                  const info = await post('commands.expose', { command: clean(definition) });
+                  __commandHandlers[String(definition.id)] = handler;
+                  return info;
+                },
+                unexpose: id => { delete __commandHandlers[String(id)]; return post('commands.unexpose', { id: String(id) }); },
+                list: () => post('commands.list'),
+                run: (id, args) => post('commands.run', { id: String(id), args: clean(args || {}) }),
               }),
               settings: Object.freeze({
                 get: key => post('settings.get', { key: String(key) }),
@@ -814,12 +852,56 @@ final class ExtensionBridge: NSObject, ScriptMessageHandlerWithReply {
                 replyHandler(nil, error.localizedDescription)
             }
 
+        case "commands.expose", "commands.unexpose", "commands.list", "commands.run", "commands.complete":
+            // Answering a call needs no permission: it only ever finishes a call Satellite made to this extension.
+            if method == "commands.complete" {
+                let id = extensionID
+                let callID = params["callId"] as? String ?? ""
+                let result = params["result"]
+                let error = params["error"] as? String
+                Task { @MainActor in
+                    ExtensionCommands.shared.complete(owner: id, callID: callID, result: result is NSNull ? nil : result, error: error)
+                    replyHandler(nil, nil)
+                }
+                return
+            }
+            // Running another extension's command is open to any extension with the permission; exposing one too.
+            guard allowed(.commands) else { return }
+            let id = extensionID
+            Task { @MainActor in
+                let registry = ExtensionCommands.shared
+                do {
+                    switch method {
+                    case "commands.expose":
+                        replyHandler(try registry.expose(owner: id, input: params["command"] as? [String: Any] ?? [:]), nil)
+                    case "commands.unexpose":
+                        registry.remove(owner: id, id: params["id"] as? String ?? "")
+                        replyHandler(nil, nil)
+                    case "commands.list":
+                        replyHandler(registry.commands.map(registry.describe), nil)
+                    default:
+                        let result = try await registry.run(params["id"] as? String ?? "", arguments: params["args"] as? [String: Any] ?? [:],
+                                                            caller: .extension(id))
+                        replyHandler(result ?? NSNull(), nil)
+                    }
+                } catch {
+                    replyHandler(nil, error.localizedDescription)
+                }
+            }
+
         case "shortcuts.register", "shortcuts.unregister", "shortcuts.list":
             guard allowed(.shortcuts) else { return }
             let registry = ShortcutRegistry.shared
             do {
                 switch method {
-                case "shortcuts.register": replyHandler(try registry.register(owner: extensionID, input: params["shortcut"] as? [String: Any] ?? [:]), nil)
+                case "shortcuts.register":
+                    let result = try registry.register(owner: extensionID, input: params["shortcut"] as? [String: Any] ?? [:])
+                    // A shortcut with a command's id replaces that command.
+                    if let local = params["shortcut"].flatMap({ ($0 as? [String: Any])?["id"] as? String }) {
+                        let id = extensionID
+                        MainActor.assumeIsolated { ExtensionCommands.shared.forget(owner: id, id: local) }
+                    }
+                    replyHandler(result, nil)
                 case "shortcuts.unregister":
                     registry.unregister(owner: extensionID, id: params["id"] as? String ?? "")
                     replyHandler(nil, nil)

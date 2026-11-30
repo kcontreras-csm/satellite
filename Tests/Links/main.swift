@@ -156,9 +156,31 @@ MainActor.assumeIsolated {
     pump(0.5)
     check(mainWindow.frame.size == NSSize(width: 1100, height: 640), "the main window keeps the size it's given, Groups view shown: \(mainWindow.frame.size)")
     let railView = (mainWindow.contentViewController as? NSSplitViewController)?.splitViewItems.first?.viewController.view
-    let fixedButtons = railView?.subviews.compactMap { $0 as? RailButton } ?? []
+    // The fixed buttons (Shell, Groups, Settings) are stacked at the rail's bottom; the apps are in the other stack.
+    let fixedStack = railView?.subviews.compactMap { $0 as? NSStackView }.first { $0.arrangedSubviews.contains { ($0 as? RailButton)?.title == "Settings" } }
+    let fixedButtons = fixedStack?.arrangedSubviews.compactMap { $0 as? RailButton } ?? []
     let inside = fixedButtons.allSatisfy { mainWindow.contentView!.bounds.contains($0.convert($0.bounds, to: nil)) }
-    check(fixedButtons.count == 2 && inside, "the rail's Groups and Settings buttons are inside the window")
+    check(fixedButtons.map(\.title) == ["Shell", "Groups", "Settings"] && inside,
+          "the rail's Shell, Groups and Settings buttons are inside the window, in that order: \(fixedButtons.map(\.title))")
+    let shellButton = fixedButtons.first { $0.title == "Shell" }
+    UserDefaults.standard.set(false, forKey: ShellButtonSetting.key)
+    pump(0.3)
+    check(shellButton?.isHidden == true, "turning off Show the Satellite Shell button hides it")
+    mainWindow.layoutIfNeeded()
+    let groupsButton = fixedButtons.first { $0.title == "Groups" }, settingsButton = fixedButtons.first { $0.title == "Settings" }
+    if let groupsButton, let settingsButton {
+        let gap = groupsButton.convert(groupsButton.bounds, to: nil).minY - settingsButton.convert(settingsButton.bounds, to: nil).maxY
+        check(abs(gap - 4) < 1, "\u{2026}and Groups closes up above Settings (gap \(gap))")
+    }
+    UserDefaults.standard.removeObject(forKey: ShellButtonSetting.key)
+    pump(0.3)
+    check(shellButton?.isHidden == false, "\u{2026}and it's back when turned on")
+    if let shellButton {
+        NSApp.sendAction(shellButton.action!, to: shellButton.target, from: shellButton)
+        check(controller.isShellShown && shellButton.isSelected, "clicking Shell opens the shell, and the button shows it's open")
+        NSApp.sendAction(shellButton.action!, to: shellButton.target, from: shellButton)
+        check(!controller.isShellShown && !shellButton.isSelected, "\u{2026}and clicking it again closes it")
+    }
 
     // The address bar's right-click menu: the page's own menu (with Add to Group), or, while typing in it, the
     // usual text items followed by Add to Group. Nothing of a page's while the groups list is shown.
@@ -195,7 +217,10 @@ MainActor.assumeIsolated {
         for n in 0..<30 {
             host.openBlankTab().webView.loadHTMLString("<title>Case \(475961000 + n) | Salesforce</title>", baseURL: nil)
         }
-        pump(1.2)
+        // Each tab starts its own browser; wait for the bar to settle rather than a fixed time.
+        let settle = Date().addingTimeInterval(20)
+        while Date() < settle, mainWindow.frame.width != widthBefore || host.tabs.contains(where: { $0.webView.isLoading }) { pump(0.1) }
+        pump(0.5)
         let bar = mainWindow.contentView.flatMap { root -> TabBarView? in
             func find(_ v: NSView) -> TabBarView? { (v as? TabBarView) ?? v.subviews.lazy.compactMap(find).first }
             return find(root)

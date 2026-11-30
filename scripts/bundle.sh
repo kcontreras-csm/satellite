@@ -4,7 +4,8 @@
 #   scripts/bundle.sh [release|debug]
 #
 # The version is stamped into the BUILT bundle only. CI passes VERSION from the release tag; local builds
-# use the newest git tag (or 0.1.0 before the first release). Info.plist keeps a placeholder.
+# use Resources/next-version, else the newest git tag (or 0.1.0 before the first release). Info.plist keeps a
+# placeholder.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -63,8 +64,12 @@ if [[ -n "${MANAGEMENT_PROFILE:-}" ]]; then
 fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# Version: VERSION env (CI) > newest tag > 0.1.0. Always plain major.minor.patch, which is what the updater compares.
+# Version: VERSION env (CI) > Resources/next-version (what this branch becomes, so extensions that need its features
+# load in a local build) > newest tag > 0.1.0. Always plain major.minor.patch, which is what the updater compares.
 VERSION="${VERSION:-}"
+if [[ -z "$VERSION" && -f Resources/next-version ]]; then
+    VERSION="$(tr -d '[:space:]' < Resources/next-version)"
+fi
 if [[ -z "$VERSION" ]]; then
     VERSION="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
 fi

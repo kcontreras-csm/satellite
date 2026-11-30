@@ -9,6 +9,13 @@
 # apps, so the checks are wrapped in one: $WORK/Checks.app, with the framework and helpers dist/Satellite.app has.
 # Expects $WORK (a temporary directory the caller cleans up) and the repository root as the current directory.
 
+# The version the checks run as: Resources/next-version when present (what the code on this branch becomes), else
+# the newest tag.
+checks_version() {
+    if [[ -f Resources/next-version ]]; then tr -d '[:space:]' < Resources/next-version; return; fi
+    git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo 0.1.0
+}
+
 build_checks() {
     local test_source="$1"
     scripts/fetch-cef.sh >/dev/null
@@ -35,10 +42,13 @@ build_checks() {
     <key>CFBundleExecutable</key><string>Checks</string>
     <key>CFBundleIdentifier</key><string>com.kcontreras.satellite.checks</string>
     <key>CFBundleName</key><string>Checks</string>
+    <key>CFBundleShortVersionString</key><string>CHECKS_VERSION</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
+    # The version extensions see (min_app_version): the one bundle.sh would stamp, the next release's.
+    plutil -replace CFBundleShortVersionString -string "${CHECKS_VERSION:-$(checks_version)}" "$app/Contents/Info.plist"
     # A symlink would do for the framework, but CEF resolves its own location and needs a real path in the bundle.
     ditto "$cef/Release/Chromium Embedded Framework.framework" "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
     local variant suffix helper

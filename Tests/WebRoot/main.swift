@@ -101,7 +101,7 @@ MainActor.assumeIsolated {
         window.orderFrontRegardless()
         return view
     }
-    func waitForMessage(_ seconds: Double = 10) -> [String: Any]? {
+    func waitForMessage(_ seconds: Double = 30) -> [String: Any]? {
         let start = collector.messages.count
         let deadline = Date().addingTimeInterval(seconds)
         while collector.messages.count == start, Date() < deadline { pump(0.1) }

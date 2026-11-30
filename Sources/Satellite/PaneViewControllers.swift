@@ -82,12 +82,16 @@ final class ContentViewController: NSViewController {
         if let titleObserver { NotificationCenter.default.removeObserver(titleObserver) }
     }
 
+    /// The page area and, under it while it's open, the Satellite shell, with a divider to drag between them.
+    private let shellSplit = ShellSplitView()
+
     override func loadView() {
         let root = NSView()
         tabBar.translatesAutoresizingMaskIntoConstraints = false
         tabBar.isHidden = true
-        container.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(container)
+        shellSplit.translatesAutoresizingMaskIntoConstraints = false
+        shellSplit.addArrangedSubview(container)
+        root.addSubview(shellSplit)
         root.addSubview(tabBar)
 
         let height = tabBar.heightAnchor.constraint(equalToConstant: 0)
@@ -97,10 +101,10 @@ final class ContentViewController: NSViewController {
             tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             height,
-            container.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
-            container.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            shellSplit.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            shellSplit.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            shellSplit.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            shellSplit.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
 
         tabBar.onSelect = { [weak self] in self?.selectedGroup?.select($0) }
@@ -277,6 +281,32 @@ final class ContentViewController: NSViewController {
 
     func reloadAll() {
         allTabs.forEach { $0.reloadAll() }
+    }
+
+    // MARK: Satellite shell
+
+    private static let shellHeightKey = "shellHeight"
+    var isShellShown: Bool { shellSplit.arrangedSubviews.count > 1 }
+
+    /// Shows the shell under the page (at the height it had), or hides it. The page keeps running either way.
+    func setShellShown(_ shown: Bool) {
+        guard shown != isShellShown else {
+            if shown { SatelliteShell.shared.focus() }
+            return
+        }
+        let shell = SatelliteShell.shared.webView
+        if shown {
+            shellSplit.addArrangedSubview(shell)
+            shellSplit.layoutSubtreeIfNeeded()
+            let saved = UserDefaults.standard.double(forKey: Self.shellHeightKey)
+            let height = min(max(saved > 0 ? saved : 260, 120), max(120, shellSplit.bounds.height - 160))
+            shellSplit.setPosition(shellSplit.bounds.height - height - shellSplit.dividerThickness, ofDividerAt: 0)
+            SatelliteShell.shared.focus()
+        } else {
+            UserDefaults.standard.set(Double(shell.frame.height), forKey: Self.shellHeightKey)
+            shell.removeFromSuperview()
+            view.window?.makeFirstResponder(selectedPane?.webView)
+        }
     }
 
     /// Puts a loaded group's tabs into the view, hidden, so they load and run as the other background tabs do.

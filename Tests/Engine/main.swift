@@ -37,7 +37,8 @@ MainActor.assumeIsolated {
 
     view.loadHTMLString("<title>Engine</title><p id=p>hello</p>", baseURL: URL(string: "https://checks.satellite.invalid/")!)
     check(view.browser.hasBrowser, "the browser is created")
-    wait { view.url?.host == "checks.satellite.invalid" && !view.isLoading }
+    // A first launch after a build starts Chromium's helpers cold (macOS checks their new signatures): allow for it.
+    wait(60) { view.url?.host == "checks.satellite.invalid" && !view.isLoading }
     check(view.isReady, "the browser is ready")
     check(view.url?.absoluteString == "https://checks.satellite.invalid/", "a local document shows at its base address: \(view.url?.absoluteString ?? "nil")")
     wait(3) { view.title == "Engine" }

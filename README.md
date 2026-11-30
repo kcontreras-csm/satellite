@@ -69,6 +69,24 @@ Without the regex switch what you type is plain text, so `(` or `.` just match t
 
 Extensions can add their own with `satellite.shortcuts` (see below). They show up under an **Extensions** menu and in Settings > Shortcuts, and they never take a shortcut that is already in use.
 
+## Command palette and Satellite shell
+
+**View > Command Palette** (`Shift+Cmd+P`) finds any command by typing part of its name, Satellite's own and the ones extensions add, and runs it with Return. Extensions' commands come first, with the extension's name beside them, so typing an extension's name lists what it offers.
+
+**Shell** in the apps bar (above Groups), **View > Show Satellite Shell** (`Ctrl+\``), or "shell" in the palette opens a JavaScript prompt docked under the page, like the shell panel of MongoDB Compass; drag the divider to resize it, and the same button or command (or `Esc` in the prompt) hides it. **Settings > General > Show the Satellite Shell button** removes the button from the apps bar; the menu, palette and shortcut still open it. It runs in a page of its own with no sign-ins, and reaches Satellite through `sat`:
+
+| | |
+|---|---|
+| `sat.commands()` | The commands extensions expose, with their arguments |
+| `await sat.run('orgcs-remote/omni-set', { status: 'Break' })` | Runs one, with arguments (as you, like the palette) |
+| `await sat.pages()` | The pages open in Satellite, with ids |
+| `await sat.page('orgcs').read()` | A page (by id, or an app's name; the page in front when left out) as Markdown, as agents read it; `.read('Get Records')` for one part |
+| `await sat.page().eval('document.title')` | Runs code in the page in front: its DOM, in an isolated world (not the page's own variables), as an extension's script runs |
+| `await sat.soql('SELECT Id, CaseNumber FROM Case LIMIT 5')` | Read-only SOQL as you, against the org in front (or OrgCS); `sat.soql(query, 'bt1')` names another |
+| `await sat.app.commands()`, `sat.app.run('nav.reload')` | Satellite's own commands, by id |
+
+`await` works at the prompt, the last result is in `_`, arrays of records show as tables, `↑`/`↓` go through history (kept across launches), `Tab` completes (command ids too, inside `sat.run('`), `Shift+Return` adds a line, and `clear` empties the log. `sat.help()` lists all of it. Nothing asks for permission, because only you type here; it's the same reach Satellite's agents have once you allow them, without the prompts.
+
 ## Tab groups
 
 A tab group keeps pages from any apps or addresses together under a name and a color — a case's OrgCS record, its Splunk search and a doc, say. Groups belong to Satellite, not to one app, and are saved in config.json (`"groups"`), so they're still there after a relaunch whether or not they were open.
