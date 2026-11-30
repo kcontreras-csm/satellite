@@ -167,6 +167,8 @@ typedef NS_ENUM(NSInteger, SATPermissionResult) {
 - (void)sendDevToolsMessage:(NSData *)message;
 - (void)showDevTools;
 - (void)print;
+/// Fits the browser to this view now and tells it its size may have changed (after the views around it moved).
+- (void)refreshSize;
 - (void)focusPage;
 /// Closes the browser for good.
 - (void)closeBrowser;

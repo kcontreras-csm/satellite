@@ -754,6 +754,7 @@ class SATClient : public CefClient,
     BOOL _devToolsAttached;
     BOOL _attachRequested;
     BOOL _flushingDevTools;
+    BOOL _resizeScheduled;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame ephemeral:(BOOL)ephemeral {
@@ -776,11 +777,36 @@ class SATClient : public CefClient,
 
 - (void)layout {
     [super layout];
-    // CEF's own view fills this one; anything Satellite adds on top (the find bar) is laid out by constraints.
-    if (_browser) {
-        NSView *child = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
-        if (child && !NSEqualRects(child.frame, self.bounds)) child.frame = self.bounds;
-    }
+    [self fitBrowserView];
+}
+
+/// Keeps CEF's own view filling this one, and tells the browser its size changed. Chromium normally learns that from
+/// its view's frame, but a view that grows back while the window doesn't (the shell closing under the page) can be
+/// left painting and laying out the page at the old, smaller size, a blank strip along the edge. So every change
+/// in size is also reported, on the next turn of the run loop (once per burst of changes).
+- (void)setFrameSize:(NSSize)newSize {
+    NSSize old = self.frame.size;
+    [super setFrameSize:newSize];
+    if (NSEqualSizes(old, newSize)) return;
+    [self fitBrowserView];
+    if (_resizeScheduled) return;
+    _resizeScheduled = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_resizeScheduled = NO;
+        [self fitBrowserView];
+        if (self->_browser) self->_browser->GetHost()->WasResized();
+    });
+}
+
+- (void)refreshSize {
+    [self fitBrowserView];
+    if (_browser) _browser->GetHost()->WasResized();
+}
+
+- (void)fitBrowserView {
+    if (!_browser) return;
+    NSView *child = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
+    if (child && !NSEqualRects(child.frame, self.bounds)) child.frame = self.bounds;
 }
 
 - (BOOL)hasBrowser { return _browser != nullptr; }

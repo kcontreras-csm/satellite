@@ -47,6 +47,19 @@ MainActor.assumeIsolated {
     check(MenuLayout.view.contains("view.shell"), "\u{2026}and from the View menu")
     check(CommandPalette.filter(CommandPalette.entries(), "shell").first?.id == "view.shell", "\u{2026}and from the command palette")
     check(!controller.isShellShown, "the shell starts hidden")
+    let beforeViewport: String = {
+        var text = "?"; var done = false
+        Task { @MainActor in
+            text = (try? await pane.webView.callAsyncJavaScript("return innerWidth + '×' + innerHeight", arguments: [:], in: nil, contentWorld: .page) as? String) ?? "error"
+            done = true
+        }
+        wait(10) { done }
+        return text
+    }()
+    let beforeChild = pane.webView.browser.subviews.first.map { $0.convert($0.bounds, to: nil) } ?? .zero
+    print("NOTE before: viewport \(beforeViewport), browser child \(Int(beforeChild.minY)) \(Int(beforeChild.width))×\(Int(beforeChild.height))")
+    let mainSplitBefore = (window.contentViewController as? NSSplitViewController)?.splitView.arrangedSubviews.map { $0.convert($0.bounds, to: nil) } ?? []
+    print("NOTE main split before: " + mainSplitBefore.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" }.joined(separator: " | "))
     registry.perform("view.shell")
     check(controller.isShellShown, "running the command shows it")
     let shell = SatelliteShell.shared.webView
@@ -124,12 +137,68 @@ MainActor.assumeIsolated {
     check(saved.first == "1 + 2" && saved.contains("typeof window.webkit"), "lines are kept in history, in order (\(saved.count))")
     check(type("clear") == "" && type("document.querySelectorAll('#log .entry').length") == "1", "clear empties the log")
 
-    // Hiding: the shell goes, the page stays and keeps its size back.
+    // Hiding: the shell goes, the page stays and fills the whole area again (no gap where the shell or its divider was).
     registry.perform("view.shell")
     check(!controller.isShellShown && shell.superview == nil && pane.webView.superview != nil, "running it again hides the shell; the page stays")
+    // As the app does: no forced layout, just the run loop (what a person sees after clicking).
+    pump(0.6)
+    /// The page area (the container the tabs live in) and the split view it sits in, in window coordinates.
+    @MainActor func areas() -> (page: NSRect, split: NSRect, browser: NSRect) {
+        var container: NSView = pane.webView
+        while let parent = container.superview, !(parent is ShellSplitView) { container = parent }
+        let split = container.superview!
+        let browser = pane.webView.browser
+        return (container.convert(container.bounds, to: nil), split.convert(split.bounds, to: nil), browser.convert(browser.bounds, to: nil))
+    }
+    let closed = areas()
+    let describe = { (r: NSRect) in "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))×\(Int(r.height))" }
+    // Inside the browser view: Chromium's own views, and the size the page itself thinks it has.
+    func tree(_ view: NSView, _ depth: Int = 0) -> [String] {
+        let frame = view.convert(view.bounds, to: nil)
+        return ["\(String(repeating: "  ", count: depth))\(String(describing: Swift.type(of: view))) \(describe(frame))\(view.isHidden ? " hidden" : "")"]
+            + view.subviews.flatMap { tree($0, depth + 1) }
+    }
+    @MainActor func viewport() -> String {
+        var text = "?"
+        var done = false
+        Task { @MainActor in
+            text = (try? await pane.webView.callAsyncJavaScript("return innerWidth + '×' + innerHeight + ' dpr ' + devicePixelRatio", arguments: [:], in: nil, contentWorld: .page) as? String) ?? "error"
+            done = true
+        }
+        wait(10) { done }
+        return text
+    }
+    print("NOTE closed: viewport \(viewport())\n" + tree(pane.webView.browser).prefix(12).joined(separator: "\n"))
+    // The window's own split (rail | content | assistants): the content's frame must be what it was before the shell.
+    let mainSplit = (window.contentViewController as? NSSplitViewController)?.splitView
+    print("NOTE main split items: " + (mainSplit?.arrangedSubviews.map { describe($0.convert($0.bounds, to: nil)) }.joined(separator: " | ") ?? "none"))
+    check(closed.page == closed.split, "after closing, the page area fills the split again (page \(describe(closed.page)), split \(describe(closed.split)))")
+    check(abs(closed.browser.height - closed.split.height) < 1 && abs(closed.browser.minY - closed.split.minY) < 1,
+          "\u{2026}and so does the page itself, down to the bottom (page \(describe(closed.browser)), split \(describe(closed.split)))")
     registry.perform("view.shell")
     check(controller.isShellShown, "\u{2026}and shows it again, at the height it had")
     registry.perform("view.shell")
+    pump(0.6)
+    let again = areas()
+    check(again.page == again.split && abs(again.browser.height - again.split.height) < 1, "a second open and close leaves no gap either (page \(describe(again.browser)), split \(describe(again.split)))")
+
+    // What Chromium actually draws: the page's own size after closing (a view can be the right size while the page
+    // still lays out for the smaller one, which shows as a strip of blank at its bottom and right).
+    let pageSize = viewport()
+    let expected = "\(Int(again.browser.width))×\(Int(again.browser.height))"
+    check(pageSize.hasPrefix(expected), "after closing, the page itself lays out at the full size (\(pageSize), view \(expected))")
+    // And with the window resized while the shell was open, then closed.
+    registry.perform("view.shell")
+    pump(0.6)
+    window.setFrame(NSRect(x: -4000, y: 100, width: 1260, height: 860), display: true)
+    pump(0.6)
+    registry.perform("view.shell")
+    pump(0.8)
+    let resized = areas()
+    let resizedPage = viewport()
+    check(resized.page == resized.split && resizedPage.hasPrefix("\(Int(resized.browser.width))×\(Int(resized.browser.height))"),
+          "with the window resized while it was open, closing leaves the page full size (\(resizedPage), view \(describe(resized.browser)), split \(describe(resized.split)))")
+    window.setFrame(NSRect(x: -4000, y: 100, width: 1200, height: 800), display: true)
     try? FileManager.default.removeItem(at: folder)
 }
 

@@ -305,7 +305,21 @@ final class ContentViewController: NSViewController {
         } else {
             UserDefaults.standard.set(Double(shell.frame.height), forKey: Self.shellHeightKey)
             shell.removeFromSuperview()
+            // The page takes the whole area back: lay it out now, and have each page's browser draw at the new size
+            // (otherwise the strip the shell and its divider used can stay blank until the window is resized).
+            shellSplit.adjustSubviews()
+            view.layoutSubtreeIfNeeded()
+            refreshPageSizes()
+            DispatchQueue.main.async { [weak self] in self?.refreshPageSizes() }
             view.window?.makeFirstResponder(selectedPane?.webView)
+        }
+    }
+
+    /// Fits every loaded page's browser to its view and tells it its size changed.
+    private func refreshPageSizes() {
+        for tab in allTabs.flatMap(\.tabs) where tab.didCreateView {
+            tab.webView.layoutSubtreeIfNeeded()
+            tab.webView.browser.refreshSize()
         }
     }
 
