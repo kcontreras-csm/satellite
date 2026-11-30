@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 import UserNotifications
-import WebKit
 
 struct ExtensionInfo: Identifiable {
     let id: String
@@ -93,13 +92,13 @@ final class ExtensionManager: ObservableObject {
     static let shared = ExtensionManager()
 
     /// Shared by every web view so extension scripts apply app-wide.
-    let userContentController = WKUserContentController()
+    let userContentController = UserContentController()
 
     @Published private(set) var extensions: [ExtensionInfo] = []
     /// Notices about extensions that were skipped, such as the same id in two folders.
     @Published private(set) var conflicts: [String] = []
 
-    private var installedWorlds: [WKContentWorld] = []
+    private var installedWorlds: [ContentWorld] = []
     private var backgrounds: [String: BackgroundHost] = [:]
     /// extension id -> ids of the libraries it loads, dependencies first.
     private var libraryOrder: [String: [String]] = [:]
@@ -124,7 +123,7 @@ final class ExtensionManager: ObservableObject {
         /// Every page the extension is running in.
         case everywhere
         /// Only this page (the one in front). Nothing is sent to pages when it is nil.
-        case frontmost(WKWebView?)
+        case frontmost(WebView?)
     }
 
     /// Calls `window.__satelliteEmit(type, ...arguments)` inside the extension's world in the pages it is
@@ -132,14 +131,14 @@ final class ExtensionManager: ObservableObject {
     func emit(_ id: String, type: String, arguments: [Any], to target: EmitTarget = .everywhere) {
         guard let info = info(id), info.isActive, info.manifest?.world != "main" else { return }
         let script = "window.__satelliteEmit && window.__satelliteEmit(\(Self.json(type)), \(Self.json(arguments)))"
-        let world = WKContentWorld.world(name: Self.worldName(id))
-        var views: [WKWebView]
+        let world = ContentWorld.world(name: Self.worldName(id))
+        var views: [WebView]
         switch target {
         case .everywhere: views = WebPane.liveWebViews.allObjects
         case .frontmost(let page): views = page.map { [$0] } ?? []
         }
         if let background = backgrounds[id] { views.append(background.webView) }
-        for view in views { view.evaluateJavaScript(script, in: nil, in: world) { _ in } }
+        for view in views where view.isReady { view.evaluateJavaScript(script, in: nil, in: world) }
     }
 
     /// Satellite's own folder (where the store installs to).
@@ -322,7 +321,7 @@ final class ExtensionManager: ObservableObject {
             guard let manifest = info.manifest else { continue }
             let libraries = (libraryOrder[info.id] ?? []).compactMap { id in extensions.first { $0.id == id } }
             let granted = Set(manifest.permissions + libraries.flatMap { $0.manifest?.permissions ?? [] })
-            let world: WKContentWorld = manifest.world == "main" ? .page : .world(name: Self.worldName(info.id))
+            let world: ContentWorld = manifest.world == "main" ? .page : .world(name: Self.worldName(info.id))
 
             if manifest.runsOnPages, let source = try? Self.buildSource(info: info, manifest: manifest, libraries: libraries, mode: .page) {
                 if manifest.world != "main" {
@@ -330,8 +329,8 @@ final class ExtensionManager: ObservableObject {
                         ExtensionBridge(extensionID: info.id, permissions: granted), contentWorld: world, name: "satellite")
                     installedWorlds.append(world)
                 }
-                let time: WKUserScriptInjectionTime = manifest.runAt == "document_start" ? .atDocumentStart : .atDocumentEnd
-                userContentController.addUserScript(WKUserScript(
+                let time: UserScript.InjectionTime = manifest.runAt == "document_start" ? .atDocumentStart : .atDocumentEnd
+                userContentController.addUserScript(UserScript(
                     source: source, injectionTime: time, forMainFrameOnly: !manifest.allFrames, in: world))
             }
 
@@ -585,7 +584,7 @@ final class ExtensionManager: ObservableObject {
 /// Native side of the `satellite` API. One instance per extension, registered only
 /// in that extension's isolated content world so page scripts can't reach it.
 /// Every call is checked against the permissions the manifest declared.
-final class ExtensionBridge: NSObject, WKScriptMessageHandlerWithReply {
+final class ExtensionBridge: NSObject, ScriptMessageHandlerWithReply {
     let extensionID: String
     let permissions: Set<ExtensionPermission>
 
@@ -594,7 +593,7 @@ final class ExtensionBridge: NSObject, WKScriptMessageHandlerWithReply {
         self.permissions = permissions
     }
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+    func userContentController(_ userContentController: UserContentController, didReceive message: ScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard let body = message.body as? [String: Any], let method = body["method"] as? String else {
             return replyHandler(nil, "Malformed message")

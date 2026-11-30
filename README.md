@@ -1,6 +1,6 @@
 # Satellite
 
-A native macOS app (Swift, AppKit, WKWebView) that keeps your work web apps in one window.
+A native macOS app (Swift, AppKit, Chromium) that keeps your work web apps in one window.
 
 - **Apps bar:** OrgCS, BT1, Okta, Splunk and others (`Cmd+1..9` to switch), as a rail down the left side or, with **Settings > General > Apps bar**, a bar along the top (see below).
 - **Right panel:** Claude, Gemini, Slackbot and a Terminal (`Cmd+Opt+1..9`, toggle with `Cmd+Opt+0`). The **⋯** button beside the switcher picks the dock side, as in a browser's developer tools: **Main Window** (on the right) or **Separate Window**, which you can place on another screen. The same choice is in View > Dock Assistants.
@@ -9,13 +9,24 @@ A native macOS app (Swift, AppKit, WKWebView) that keeps your work web apps in o
 
 Sign-ins persist across launches, client certificates are chosen automatically when only one fits (otherwise you pick once and it is remembered), and USB security keys work for passkey (WebAuthn) sign-in.
 
+## Web engine
+
+Pages run in Chromium (through the [Chromium Embedded Framework](https://github.com/chromiumembedded/cef), CEF), so sites see Chrome and behave as they do there. That is what the Service Cloud Voice softphone (Amazon Connect's contact control panel, in a frame of the OrgCS page) and other Chrome-first apps need: WebRTC and microphone access in cross-site frames. Security keys still go through Satellite's own USB client (below), since embedded Chromium has no security-key prompt of its own.
+
+- **Microphone and camera:** the first time a site asks, Satellite asks you (once per site, remembered), then macOS asks once for Satellite. Salesforce's own sites and Amazon Connect's (`salesforce.com`, `force.com`, `my.connect.aws`, `awsapps.com`) get the microphone and camera without the first question, so an incoming call never waits on a dialog.
+- **Your data** is in `~/Library/Application Support/Satellite/Chromium` (cookies, site storage, cache). Sign-ins from the WebKit versions of Satellite don't carry over: sign in once again.
+- **Developer tools:** right-click a page > Inspect Element.
+- The engine is about 250 MB of the app.
+
 ## Build and run
 
-Requires macOS 14+ and the Swift toolchain (Xcode or Command Line Tools).
+Requires macOS 14+, the Swift toolchain (Xcode or Command Line Tools) and cmake (`brew install cmake`).
 
-    swift run              # dev run (no icon, notifications or updates)
-    scripts/bundle.sh      # builds dist/Satellite.app
+    scripts/fetch-cef.sh   # once: downloads the pinned CEF build into Vendor/ (~140 MB) and builds its wrapper
+    scripts/bundle.sh      # builds dist/Satellite.app (runs fetch-cef.sh itself if needed)
     open dist/Satellite.app
+
+`swift build` compiles everything, but Chromium only loads from an app bundle with its framework and helper apps, so run the bundled app rather than `swift run`. The checks (`scripts/test-*.sh`) build their own small bundle the same way (`scripts/test-lib.sh`); `scripts/test-engine.sh` covers the engine layer and `scripts/test-media.sh` the microphone path the softphone uses.
 
 ## Configuration
 
@@ -125,7 +136,7 @@ The command uses `--scope user`, so Satellite is there in every Claude Code sess
 
 ## Security keys
 
-Sites that ask for a hardware security key (FIDO2 / WebAuthn, such as a YubiKey) work for both sign-in and registration, including PIN entry and older U2F-only keys. macOS only allows WebAuthn in a web view for apps holding an Apple-issued browser entitlement, so Satellite talks to USB keys itself. Touch ID, iCloud Keychain and phone passkeys aren't available, and keys are used over USB only. **Settings > General** shows the keys it detects.
+Sites that ask for a hardware security key (FIDO2 / WebAuthn, such as a YubiKey) work for both sign-in and registration, including PIN entry and older U2F-only keys. Satellite talks to USB keys itself, with its own prompt (embedded Chromium has none). Touch ID, iCloud Keychain and phone passkeys aren't available, and keys are used over USB only. **Settings > General** shows the keys it detects.
 
 ## Releases and updates
 

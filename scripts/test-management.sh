@@ -10,16 +10,12 @@ echo "== admin tool (JavaScript) =="
 node tools/satellite-admin/test/protocol.test.mjs
 
 echo "== Satellite side (Swift) =="
-swift build >/dev/null   # builds SwiftTerm, whose objects the checks link against
-BIN="$(swift build --show-bin-path)"
-FILES=$(ls Sources/Satellite/*.swift | grep -v '/main.swift$')
-# shellcheck disable=SC2086
-swiftc -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos14 -I "$BIN/Modules" \
-  $FILES Tests/Management/main.swift "$BIN"/SwiftTerm.build/*.o -o "$WORK/checks"
-SATELLITE_HOME="$WORK/home" "$WORK/checks"
+source scripts/test-lib.sh
+build_checks Tests/Management/main.swift
+SATELLITE_HOME="$WORK/home" "$CHECKS"
 
 echo "== cross-language: Swift seals, JavaScript opens =="
-SATELLITE_HOME="$WORK/home" "$WORK/checks" --emit-vector > "$WORK/vector.json"
+SATELLITE_HOME="$WORK/home" "$CHECKS" --emit-vector > "$WORK/vector.json"
 VECTOR="$WORK/vector.json" node --input-type=module -e '
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -44,7 +40,7 @@ console.log("  ok  JavaScript opened the Swift-sealed policy (v" + message.polic
 '
 
 echo "== native relay client (Swift) over the real relay =="
-RELAY="$(SATELLITE_HOME="$WORK/home" "$WORK/checks" --relay-selftest || true)"
+RELAY="$(SATELLITE_HOME="$WORK/home" "$CHECKS" --relay-selftest || true)"
 case "$RELAY" in
   RELAY-OK) echo "  ok  SatellaConnection connected, subscribed, sent and received" ;;
   RELAY-TIMEOUT) echo "  skip  no relay reachable (offline); native client not exercised" ;;
@@ -52,7 +48,7 @@ case "$RELAY" in
 esac
 
 echo "== native relay reconnect (Swift) over the real relay =="
-RX="$(SATELLITE_HOME="$WORK/home" "$WORK/checks" --relay-reconnect || true)"
+RX="$(SATELLITE_HOME="$WORK/home" "$CHECKS" --relay-reconnect || true)"
 case "$RX" in
   RECONNECT-OK) echo "  ok  a dropped connection reconnects and resumes receiving" ;;
   RECONNECT-TIMEOUT*) echo "  skip  relay not reachable/too slow to confirm reconnect" ;;

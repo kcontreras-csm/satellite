@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import WebKit
 
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()

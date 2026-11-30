@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// One thing a keyboard shortcut can do: a menu command of the app, an item of the sidebar, or a command an
 /// extension registered.
@@ -50,7 +49,7 @@ final class ShortcutRegistry: NSObject, ObservableObject {
     /// Bumped on every change so SwiftUI views refresh.
     @Published private(set) var revision = 0
     /// The page in front, which extension shortcuts are delivered to.
-    var frontWebView: (() -> WKWebView?)?
+    var frontWebView: (() -> WebView?)?
 
     private var appCommands: [ShortcutCommand] = []
     private var sidebarCommands: [ShortcutCommand] = []

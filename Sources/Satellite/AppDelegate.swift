@@ -1,8 +1,10 @@
 import AppKit
+import CEFKit
 
 /// The application object. It reads key presses before AppKit does, so shortcuts can be told apart exactly
-/// (see `ShortcutRegistry.intercept`).
-final class SatelliteApplication: NSApplication {
+/// (see `ShortcutRegistry.intercept`). `SATApplication` is what Chromium needs of it: it tracks event sending, and
+/// quitting closes every browser before the app ends (main.swift does the rest).
+final class SatelliteApplication: SATApplication {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, ShortcutRegistry.shared.intercept(event) { return }
         super.sendEvent(event)
@@ -66,7 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // The window closes but sessions stay alive; the Dock icon reopens it.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func applicationWillTerminate(_ notification: Notification) { MCPBridge.shared.stop() }
+    /// Quitting closes the browsers and ends Chromium's message loop (SATApplication), so AppKit never sends
+    /// applicationWillTerminate; main.swift calls this once the loop has ended.
+    @MainActor func prepareToQuit() { MCPBridge.shared.stop() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // The assistants can be open in a window of their own while the main window is closed.

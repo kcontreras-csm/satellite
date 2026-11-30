@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
-import WebKit
 
 extension NSToolbarItem.Identifier {
     static let back = NSToolbarItem.Identifier("satellite.back")
@@ -284,10 +283,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSToolb
         // Comes back detached when it was left that way. The window itself shows with the main one (showWindow).
         if UserDefaults.standard.bool(forKey: Self.detachedKey) { detachAssistants(show: false) }
 
-        SatelliteWebView.menuExtender = { [weak self] view, menu in
+        PageContextMenu.extender = { [weak self] view, menu, request in
             guard let self else { return }
             AssistantContextMenu.extend(
-                menu, isAssistantPage: view.pane?.isAssistant ?? false, assistants: self.registry.items(.assistants),
+                menu, hasSelection: !request.selectionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                isAssistantPage: view.pane?.isAssistant ?? false, assistants: self.registry.items(.assistants),
                 preferredID: self.assistantsVC.selectedID,
                 ask: { [weak self, weak view] id in
                     guard let pane = view?.pane else { return }
@@ -602,7 +602,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSToolb
         ByteCountFormatter.string(fromByteCount: Int64(text.utf8.count), countStyle: .file)
     }
 
-    private static func fileName(for webView: WKWebView) -> String {
+    private static func fileName(for webView: WebView) -> String {
         let parts = [webView.url?.host, webView.title].compactMap { $0 }.filter { !$0.isEmpty }
         let base = (parts.isEmpty ? ["page"] : parts).joined(separator: " - ")
         let safe = base.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|")).joined(separator: "-")
@@ -851,7 +851,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSToolb
     /// just this once (even if the app doesn't allow editing it) and focused, ready to type into.
     @objc func newTab(_ sender: Any?) {
         guard let host = currentWebsitePane?.tabHost else { return }
-        _ = host.openTab(configuration: WebEnvironment.makeConfiguration())
+        host.openBlankTab()
         if !addressField.isEditable {
             addressField.isEditable = true
             isTemporaryAddressEdit = true

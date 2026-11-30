@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// One page open in Satellite — an app's tab, a tab group's tab, or a web assistant — for the local MCP server.
 struct OpenPage {
@@ -14,7 +13,7 @@ struct OpenPage {
     let isCurrentTab: Bool
     /// Whether it has ever loaded. An app that was never opened has no page yet, and listing or reading it
     /// mustn't load it (that could start a sign-in).
-    var isLoaded: Bool { pane.didCreateView && pane.webView.url != nil }
+    @MainActor var isLoaded: Bool { pane.didCreateView && pane.webView.url != nil }
 }
 
 /// Center area: an app's tabs (one lazily loaded set per app), the list of tab groups, or a tab group's tabs.
@@ -288,7 +287,7 @@ final class ContentViewController: NSViewController {
         }
     }
 
-    private func attach(_ webView: WKWebView) {
+    private func attach(_ webView: WebView) {
         container.addSubview(webView, positioned: .below, relativeTo: groupsList)
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: container.topAnchor),
