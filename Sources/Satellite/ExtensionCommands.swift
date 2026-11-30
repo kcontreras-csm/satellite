@@ -125,6 +125,8 @@ final class ExtensionCommands {
         case agent
         /// Another extension (or the same one), by id.
         case `extension`(String)
+        /// The device's administrator, through Satellite's management (a queued task).
+        case admin
     }
 
     /// Runs `qualifiedID` (`<extension>/<command>`) with `arguments`, checked against what it declared, and returns
@@ -147,6 +149,7 @@ final class ExtensionCommands {
         case .person: callerText = "user"
         case .agent: callerText = "agent"
         case .extension(let id): callerText = "extension:\(id)"
+        case .admin: callerText = "admin"
         }
         return try await withThrowingTaskGroup(of: Any?.self) { group in
             group.addTask { @MainActor in

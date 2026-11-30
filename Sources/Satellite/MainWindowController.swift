@@ -546,6 +546,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSToolb
         }
     }
 
+    /// Opens `url` for the administrator (a queued open-url task): as a tab of the app in front, or of the first
+    /// app when the groups list is shown, and brings the window forward.
+    func openForAdmin(_ url: URL) {
+        window?.makeKeyAndOrderFront(nil)
+        if currentWebsitePane?.tabHost == nil, let first = registry.items(.apps).first { selectApp(first.id) }
+        guard let host = currentWebsitePane?.tabHost else { return }
+        host.openTab(url: url, select: true)
+    }
+
     // MARK: Satellite shell
 
     var isShellShown: Bool { contentVC.isShellShown }

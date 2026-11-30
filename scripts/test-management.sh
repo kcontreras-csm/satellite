@@ -7,7 +7,10 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 echo "== admin tool (JavaScript) =="
-node tools/satellite-admin/test/protocol.test.mjs
+if [[ -f tools/satellite-admin/test/protocol.test.mjs ]]; then node tools/satellite-admin/test/protocol.test.mjs
+else echo "  skip  test/protocol.test.mjs isn't in this checkout"; fi
+echo "== task queue (JavaScript) =="
+node tools/satellite-admin/test/tasks.test.mjs
 
 echo "== Satellite side (Swift) =="
 source scripts/test-lib.sh
@@ -74,5 +77,12 @@ echo "== web dashboard (admin tool) =="
   [ "$blocked" = "evil.ext" ] && echo "  ok  block via the dashboard takes effect" || { echo "  FAIL blocked=$blocked"; exit 1; }
   curl -s "http://127.0.0.1:$PORT/" | head -1 | grep -q '<!doctype html>' && echo "  ok  the dashboard page is served" || { echo "  FAIL no html"; exit 1; }
 )
+
+echo "== queued commands over the real relay (admin tool + simulated device) =="
+TASKS="$(cd tools/satellite-admin && node test/tasks.e2e.mjs 2>&1)" || { echo "$TASKS"; exit 1; }
+case "$TASKS" in
+  *"SKIP"*) echo "  skip  no relay reachable" ;;
+  *) echo "$TASKS" | grep -E "^  (ok|FAIL)" | sed -n '1,40p' ;;
+esac
 
 echo "All management checks passed."

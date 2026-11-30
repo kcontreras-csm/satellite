@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// applicationWillTerminate; main.swift calls this once the loop has ended.
     @MainActor func prepareToQuit() { MCPBridge.shared.stop() }
 
+    /// For tasks the administrator queues (ManagementTasks).
+    @MainActor func reloadAllPagesForAdmin() { mainController?.reloadAllPages() }
+    @MainActor func openForAdmin(_ url: URL) { mainController?.openForAdmin(url) }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // The assistants can be open in a window of their own while the main window is closed.
         if !flag || mainController?.window?.isVisible == false { mainController?.showWindow(nil) }

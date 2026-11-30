@@ -24,7 +24,8 @@ MainActor.assumeIsolated {
         let pane = WebPane(name: "Page", url: nil)
         window.contentView = pane.webView
         pane.webView.loadHTMLString(html, baseURL: url)
-        wait { pane.webView.url == url && !pane.webView.isLoading }
+        // A first launch after a build starts Chromium's helpers cold: allow for it.
+        wait(60) { pane.webView.url == url && !pane.webView.isLoading }
         pump(0.3)
         return pane
     }
